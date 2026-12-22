@@ -8,6 +8,7 @@ Ders projesi, konu 4.1: Hibrit Arama ve RAG Entegrasyonu.
 - **Adım 2** (`bm25_arama.py`): özetleri parçalara (chunk) böler, `data/parcalar.json` dosyasına kaydeder ve bir soruya en uygun parçaları BM25 ile bulur.
 - **Adım 3** (`embedding_arama.py`): parçaları ve soruyu bir embedding modeliyle vektöre çevirir, anlamca en yakın parçaları bulur.
 - **Adım 4** (`hibrit_arama.py`): BM25 ve embedding sıralamalarını Reciprocal Rank Fusion (RRF) ile birleştirir.
+- **Adım 5** (`rag_cevap.py`): hibrit aramayla bulunan parçaları bir dil modeline (flan-t5-base) verir ve kaynak gösteren bir cevap üretir (RAG).
 
 PDF'ler telif nedeniyle depoda yok. `data/makaleler.json` depoda olduğu için Adım 2 PDF'siz de çalışır.
 
@@ -19,6 +20,7 @@ literatur-asistani/
 ├── bm25_arama.py      # Adım 2: parçalara bölme ve BM25 araması
 ├── embedding_arama.py # Adım 3: embedding (anlam) araması
 ├── hibrit_arama.py    # Adım 4: hibrit arama (BM25 + embedding, RRF)
+├── rag_cevap.py       # Adım 5: RAG ile kaynaklı cevap
 ├── requirements.txt   # gereken Python kütüphaneleri
 ├── README.md          # bu dosya
 └── data/
@@ -89,6 +91,12 @@ python embedding_arama.py "predicting headache attacks with phone data"
 python hibrit_arama.py "predicting headache attacks with phone data"
 ```
 
+**9. RAG ile cevap al** (Adım 5). İlk seferde cevap modeli indirilir (yaklaşık 1 GB):
+
+```powershell
+python rag_cevap.py "Can wearable data predict migraine attacks?"
+```
+
 ## Kod ne yapıyor?
 
 1. `data/pdfs` içindeki her PDF'i `pypdf` ile açar.
@@ -126,6 +134,16 @@ RRF puanı = 1 / (60 + BM25 sırası) + 1 / (60 + embedding sırası)
 ```
 
 İki listede de üst sıralarda olan parça en yüksek puanı alır. BM25'te hiç eşleşmeyen parça yalnızca embedding'den puan alır. `k = 60` değeri RRF'yi öneren çalışmadan (Cormack, Clarke ve Buettcher, 2009) gelir. Çıktıda her parçanın iki yöntemdeki sırası da gösterilir, böylece birleştirmenin etkisi görülebilir.
+
+## Adım 5: RAG nasıl çalışıyor?
+
+RAG (Retrieval-Augmented Generation) üç aşamadan oluşur:
+
+1. **Retrieval:** soruya en uygun 3 parça hibrit aramayla (Adım 4) bulunur.
+2. **Augmentation:** bu parçalar soruyla birlikte bir isteme (prompt) yerleştirilir. Modele "yalnızca bu bağlamı kullan, cevap yoksa bilmiyorum de" denir.
+3. **Generation:** `google/flan-t5-base` modeli cevabı yazar. Cevabın altında kullanılan parçalar kaynak olarak listelenir.
+
+Model bilgisayarda çalışır, API anahtarı ya da ücret gerekmez. Küçük bir model olduğu için cevaplar kısa ve basit olur. Projenin amacı, cevabın makalelerden alınan kaynaklara dayanmasını göstermek.
 
 ## Not
 
