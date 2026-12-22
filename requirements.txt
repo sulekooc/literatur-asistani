@@ -1,1 +1,2 @@
 pypdf>=5,<7
+sentence-transformers>=5,<7

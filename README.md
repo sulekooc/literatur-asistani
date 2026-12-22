@@ -6,6 +6,8 @@ Ders projesi, konu 4.1: Hibrit Arama ve RAG Entegrasyonu.
 
 - **Adım 1** (`makale_oku.py`): PDF makalelerin başlığını (title) ve özetini (abstract) okur, `data/makaleler.json` dosyasına kaydeder.
 - **Adım 2** (`bm25_arama.py`): özetleri parçalara (chunk) böler, `data/parcalar.json` dosyasına kaydeder ve bir soruya en uygun parçaları BM25 ile bulur.
+- **Adım 3** (`embedding_arama.py`): parçaları ve soruyu bir embedding modeliyle vektöre çevirir, anlamca en yakın parçaları bulur.
+- **Adım 4** (`hibrit_arama.py`): BM25 ve embedding sıralamalarını Reciprocal Rank Fusion (RRF) ile birleştirir.
 
 PDF'ler telif nedeniyle depoda yok. `data/makaleler.json` depoda olduğu için Adım 2 PDF'siz de çalışır.
 
@@ -15,6 +17,8 @@ PDF'ler telif nedeniyle depoda yok. `data/makaleler.json` depoda olduğu için A
 literatur-asistani/
 ├── makale_oku.py      # Adım 1: başlık ve özet okuma
 ├── bm25_arama.py      # Adım 2: parçalara bölme ve BM25 araması
+├── embedding_arama.py # Adım 3: embedding (anlam) araması
+├── hibrit_arama.py    # Adım 4: hibrit arama (BM25 + embedding, RRF)
 ├── requirements.txt   # gereken Python kütüphaneleri
 ├── README.md          # bu dosya
 └── data/
@@ -73,6 +77,18 @@ python makale_oku.py
 python bm25_arama.py "migraine forecasting with wearables"
 ```
 
+**7. Embedding aramasını çalıştır** (Adım 3). İlk seferde model indirilir (yaklaşık 90 MB):
+
+```powershell
+python embedding_arama.py "predicting headache attacks with phone data"
+```
+
+**8. Hibrit aramayı çalıştır** (Adım 4):
+
+```powershell
+python hibrit_arama.py "predicting headache attacks with phone data"
+```
+
 ## Kod ne yapıyor?
 
 1. `data/pdfs` içindeki her PDF'i `pypdf` ile açar.
@@ -92,6 +108,24 @@ python bm25_arama.py "migraine forecasting with wearables"
 4. En yüksek puanlı 3 parça gösterilir.
 
 BM25 kelimeleri birebir eşleştirir. Örneğin "diaries" ile "diary" kelimelerini farklı sayar. Adım 3'teki embedding araması anlam benzerliğine baktığı için bu eksikliği kapatacak. İkisini birleştirmek de hibrit aramadır.
+
+## Adım 3: Embedding araması nasıl çalışıyor?
+
+1. **Embedding:** `all-MiniLM-L6-v2` modeli her metni 384 sayılık bir vektöre çevirir. Anlamca yakın metinlerin vektörleri de birbirine yakın olur.
+2. **Cosine similarity:** soru vektörü ile her parça vektörü arasındaki açıya bakılır. 1'e yakın olması aynı anlam, 0'a yakın olması ilgisiz demektir.
+3. En benzer 3 parça gösterilir.
+
+Bu yöntem kelimeler farklı olsa da anlamı yakalar ("predict" ile "forecast" gibi). Buna karşılık, nadir geçen teknik bir terimi BM25 kadar keskin bulamayabilir. Hibrit arama iki yöntemin güçlü yanlarını birleştirir.
+
+## Adım 4: Hibrit arama (RRF) nasıl çalışıyor?
+
+BM25 puanı (ör. 3.25) ile cosine benzerliği (ör. 0.67) farklı ölçeklerde olduğu için doğrudan toplanamaz. Reciprocal Rank Fusion puanlara değil sıralara bakar:
+
+```
+RRF puanı = 1 / (60 + BM25 sırası) + 1 / (60 + embedding sırası)
+```
+
+İki listede de üst sıralarda olan parça en yüksek puanı alır. BM25'te hiç eşleşmeyen parça yalnızca embedding'den puan alır. `k = 60` değeri RRF'yi öneren çalışmadan (Cormack, Clarke ve Buettcher, 2009) gelir. Çıktıda her parçanın iki yöntemdeki sırası da gösterilir, böylece birleştirmenin etkisi görülebilir.
 
 ## Not
 
