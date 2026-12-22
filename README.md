@@ -1,150 +1,184 @@
 # Migren ve Dijital Sağlık Literatür Asistanı
 
-Ders projesi, konu 4.1: Hibrit Arama ve RAG Entegrasyonu.
+**Ders:** Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği
+**Konu:** 4.1 Hibrit Arama ve RAG Entegrasyonu
+**Hazırlayan:** [Ad Soyad], [Öğrenci No]
 
-Şu anki durum:
+Bu proje, migren ve dijital sağlık alanındaki bilimsel makaleler üzerinde çalışan bir literatür asistanıdır. Kullanıcı İngilizce bir soru sorar. Sistem önce **hibrit arama** (BM25 + embedding) ile en ilgili makale parçalarını bulur, sonra **RAG** ile bu parçalara dayanan ve kaynak gösteren bir cevap üretir.
 
-- **Adım 1** (`makale_oku.py`): PDF makalelerin başlığını (title) ve özetini (abstract) okur, `data/makaleler.json` dosyasına kaydeder.
-- **Adım 2** (`bm25_arama.py`): özetleri parçalara (chunk) böler, `data/parcalar.json` dosyasına kaydeder ve bir soruya en uygun parçaları BM25 ile bulur.
-- **Adım 3** (`embedding_arama.py`): parçaları ve soruyu bir embedding modeliyle vektöre çevirir, anlamca en yakın parçaları bulur.
-- **Adım 4** (`hibrit_arama.py`): BM25 ve embedding sıralamalarını Reciprocal Rank Fusion (RRF) ile birleştirir.
-- **Adım 5** (`rag_cevap.py`): hibrit aramayla bulunan parçaları bir dil modeline (flan-t5-base) verir ve kaynak gösteren bir cevap üretir (RAG).
+Örnek:
 
-PDF'ler telif nedeniyle depoda yok. `data/makaleler.json` depoda olduğu için Adım 2 PDF'siz de çalışır.
+```
+Soru : How accurate was the machine learning model for forecasting headache?
+Cevap: The top performing model, based on random forest classification, achieved an area
+       under the receiver operating characteristics curve of 0.62 in a hold-out partition
+       of the dataset.
+Kaynaklar:
+  [1] Forecasting migraine with machine learning based on mobile phone diary and wearable data
+  ...
+```
+
+---
+
+## Hızlı başlangıç
+
+Gereksinimler: **Python 3.10 veya üstü**, internet bağlantısı (ilk çalıştırmada modeller indirilir) ve yaklaşık **3 GB** boş disk alanı.
+
+```bash
+git clone https://github.com/sulekooc/literatur-asistani.git
+cd literatur-asistani
+python -m venv .venv
+```
+
+Sanal ortamı açın:
+
+```bash
+# Windows (PowerShell)
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux
+source .venv/bin/activate
+```
+
+PowerShell "running scripts is disabled" hatası verirse önce `Set-ExecutionPolicy -Scope Process Bypass` çalıştırın. Bu ayar yalnızca açık olan pencere için geçerlidir.
+
+Kütüphaneleri kurun ve asistanı çalıştırın:
+
+```bash
+pip install -r requirements.txt
+python rag_cevap.py "Can wearable data predict migraine attacks?"
+```
+
+İlk çalıştırmada iki model indirilir: `all-MiniLM-L6-v2` (yaklaşık 90 MB) ve `flan-t5-base` (yaklaşık 1 GB). Sonraki çalıştırmalar hızlıdır. API anahtarı ya da ücretli bir hizmet gerekmez, tüm modeller bilgisayarda çalışır.
+
+> Makale PDF'leri telif hakkı nedeniyle depoda yoktur. PDF'lerden çıkarılan başlık ve özetler `data/makaleler.json` dosyasında bulunduğu için Adım 2–5 doğrudan çalışır. Adım 1'i denemek için kendi PDF'lerinizi `data/pdfs/` klasörüne koyabilirsiniz.
+
+---
+
+## Sistem mimarisi
+
+```
+ PDF makaleler
+      │  makale_oku.py        (Adım 1: başlık + özet çıkarma)
+      ▼
+ data/makaleler.json
+      │  bm25_arama.py        (Adım 2: cümle tabanlı chunking)
+      ▼
+ data/parcalar.json ──────────────┐
+      │                           │
+      ▼                           ▼
+ BM25 (kelime eşleşmesi)    Embedding (anlam benzerliği)
+ bm25_arama.py              embedding_arama.py
+      │                           │
+      └────────────┬──────────────┘
+                   ▼
+        RRF ile birleştirme   (Adım 4: hibrit_arama.py)
+                   │  en iyi 3 parça
+                   ▼
+        flan-t5-base ile cevap üretimi   (Adım 5: rag_cevap.py)
+                   ▼
+           Cevap + kaynak listesi
+```
+
+Her adım ayrı bir dosyada ve tek başına da çalıştırılabilir:
+
+| Adım | Dosya | Ne yapar | Komut örneği |
+|---|---|---|---|
+| 1 | `makale_oku.py` | PDF'lerden başlık ve özet çıkarır | `python makale_oku.py` |
+| 2 | `bm25_arama.py` | Özetleri parçalara böler, BM25 ile arar | `python bm25_arama.py "migraine forecasting with wearables"` |
+| 3 | `embedding_arama.py` | Anlam benzerliğiyle arar | `python embedding_arama.py "predicting headache attacks with phone data"` |
+| 4 | `hibrit_arama.py` | BM25 ve embedding sıralamalarını RRF ile birleştirir | `python hibrit_arama.py "predicting headache attacks with phone data"` |
+| 5 | `rag_cevap.py` | Hibrit aramayla bulunan parçalardan kaynaklı cevap üretir | `python rag_cevap.py "Can wearable data predict migraine attacks?"` |
+
+---
+
+## Yöntemler
+
+### 1. Metin çıkarma ve chunking
+`pypdf` ile her PDF'in ilk iki sayfası okunur. Başlık PDF metadata'sından, özet "Abstract" ile "Keywords" arasındaki metinden alınır. Satır sonu tireleri ve PDF'ten kaynaklanan harf aralığı hataları ("T o" → "To") temizlenir. Özetler cümlelere bölünür ve en fazla 60 kelimelik parçalarda (chunk) birleştirilir. Cümleler ortadan bölünmez.
+
+### 2. BM25 (sözcüksel arama)
+BM25, harici bir kütüphane kullanılmadan `bm25_arama.py` içinde yazılmıştır. Bir parçanın puanı, sorudaki her kelime için şu toplamdır:
+
+```
+IDF(t) · f(t) · (k1 + 1) / ( f(t) + k1 · (1 − b + b · |d| / avgdl) )
+```
+
+Burada `f(t)` kelimenin parçada geçme sayısı, `|d|` parça uzunluğu, `avgdl` ortalama parça uzunluğudur. Parametreler: `k1 = 1.5`, `b = 0.75`. İngilizce stopword'ler çıkarılır.
+
+### 3. Embedding araması (anlamsal arama)
+`sentence-transformers/all-MiniLM-L6-v2` modeli her parçayı ve soruyu 384 boyutlu bir vektöre çevirir. Vektörler normalize edildiği için benzerlik, nokta çarpımı ile hesaplanan **cosine similarity**'dir.
+
+### 4. Hibrit arama: Reciprocal Rank Fusion
+İki yöntemin puanları farklı ölçeklerde olduğu için puanlar değil sıralar birleştirilir:
+
+```
+RRF(d) = 1 / (k + rank_BM25(d)) + 1 / (k + rank_embedding(d)),   k = 60
+```
+
+BM25'te hiç eşleşmeyen parça yalnızca embedding'den puan alır. `k = 60` değeri Cormack, Clarke ve Buettcher (2009) çalışmasından alınmıştır.
+
+### 5. RAG (Retrieval-Augmented Generation)
+1. **Retrieval:** hibrit arama ile en ilgili 3 parça bulunur.
+2. **Augmentation:** parçalar, "yalnızca bu bağlamı kullan, cevap yoksa bilmiyorum de" talimatıyla birlikte isteme (prompt) eklenir.
+3. **Generation:** `google/flan-t5-base` cevabı üretir (beam search, 4 aday; en az 25, en fazla 150 token). Cevabın altında kullanılan parçalar kaynak olarak listelenir.
+
+---
+
+## Örnek sonuçlar
+
+**BM25 ve embedding farkı.** "predicting headache attacks with phone data" sorusunda "forecast" kelimesi geçmez. BM25 bu kelimeyi eşleştiremez, embedding araması ise Stubberud ve ark. (2023) makalesini 0.678 benzerlikle ilk sıraya koyar.
+
+**Hibrit arama.** Aynı soruda hibrit sıralama:
+
+| Sıra | Parça | BM25 sırası | Embedding sırası |
+|---|---|---|---|
+| 1 | Stubberud 2023, parça 1 | 1 | 1 |
+| 2 | Stubberud 2023, parça 4 | 2 | 5 |
+| 3 | Stubberud 2023, parça 3 | 3 | 6 |
+
+Embedding tek başına ikinci sıraya başka bir makaleyi koymuştu. Bu parça BM25'te alt sıralarda kaldığı için RRF sonrası geriye düştü. İki yöntemin birlikte desteklediği parçalar öne çıktı.
+
+**RAG.** "Can wearable data predict migraine attacks?" sorusuna sistem, makaledeki kanıta dayanan bir cevap verdi: random forest modelinin AUC değeri 0.62.
+
+---
+
+## Veri
+
+Koleksiyonda şu üç makalenin başlık ve özetleri bulunur (14 parça):
+
+1. Stubberud A. ve ark. (2023). *Forecasting migraine with machine learning based on mobile phone diary and wearable data.* Cephalalgia. https://doi.org/10.1177/03331024231169244
+2. van Casteren D. S. ve ark. (2021). *E-diary use in clinical headache practice: A prospective observational study.*
+3. Vandenbussche N. ve ark. (2025). *Tracking Migraine Symptoms: A Longitudinal Comparison of Smartphone-Based Headache Diaries and Clinical Interviews.* Neurology International.
+
+---
+
+## Sınırlılıklar
+
+- Koleksiyon küçüktür (3 makale) ve yalnızca özetleri kapsar. Tam metin kullanılmaz.
+- Sorular İngilizce olmalıdır, çünkü makaleler ve modeller İngilizcedir.
+- BM25'te kök bulma (stemming) yoktur. "forecasting" ve "forecast" farklı kelime sayılır.
+- `flan-t5-base` küçük bir modeldir. Cevaplar kısadır ve çoğunlukla kaynak metinden cümleler alır.
+- PDF'ten metin çıkarma kurallara (regex) dayanır. Farklı dergi düzenlerinde başlık ya da özet eksik çıkabilir.
+
+---
 
 ## Klasör yapısı
 
 ```
 literatur-asistani/
-├── makale_oku.py      # Adım 1: başlık ve özet okuma
-├── bm25_arama.py      # Adım 2: parçalara bölme ve BM25 araması
-├── embedding_arama.py # Adım 3: embedding (anlam) araması
-├── hibrit_arama.py    # Adım 4: hibrit arama (BM25 + embedding, RRF)
-├── rag_cevap.py       # Adım 5: RAG ile kaynaklı cevap
-├── requirements.txt   # gereken Python kütüphaneleri
-├── README.md          # bu dosya
+├── makale_oku.py        # Adım 1: PDF'ten başlık ve özet
+├── bm25_arama.py        # Adım 2: chunking ve BM25
+├── embedding_arama.py   # Adım 3: embedding araması
+├── hibrit_arama.py      # Adım 4: RRF ile hibrit arama
+├── rag_cevap.py         # Adım 5: RAG cevabı
+├── requirements.txt     # Python kütüphaneleri
 └── data/
-    ├── pdfs/          # makale PDF'leri buraya (program ilk çalışmada oluşturur)
-    ├── makaleler.json # Adım 1'in çıktısı
-    └── parcalar.json  # Adım 2'nin çıktısı
+    ├── makaleler.json   # başlık ve özetler (Adım 1 çıktısı)
+    └── parcalar.json    # parçalar (Adım 2 çıktısı)
 ```
 
-## Windows'ta çalıştırma (PowerShell)
+## Kullanılan kütüphaneler
 
-Komutları proje klasörünün içinde çalıştır. PowerShell'i açıp klasöre geç:
-
-```powershell
-cd $HOME\Documents\literatur-asistani
-```
-
-**1. Python sürümünü kontrol et** (3.10 veya üstü olmalı):
-
-```powershell
-python --version
-```
-
-"Python bulunamadı" dersen python.org'dan Python'u kur. Kurulumun ilk ekranında **Add python.exe to PATH** kutusunu işaretle, sonra PowerShell'i kapatıp yeniden aç.
-
-**2. Sanal ortam (virtual environment) oluştur:** projenin kütüphaneleri bilgisayarın geri kalanından ayrı durur.
-
-```powershell
-python -m venv .venv
-```
-
-**3. Sanal ortamı aç:**
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-Satırın başında `(.venv)` görürsen tamam. Bu komut "running scripts is disabled" hatası verirse 3. adımı atla ve aşağıdaki komutlarda `python` yerine `.\.venv\Scripts\python.exe` yaz.
-
-**4. Kütüphaneyi kur:**
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-**5. Programı çalıştır:**
-
-```powershell
-python makale_oku.py
-```
-
-İlk çalıştırmada `data\pdfs` klasörünü oluşturur. Makale PDF'lerini bu klasöre kopyala ve 5. adımı tekrarla.
-
-**6. BM25 aramasını çalıştır** (Adım 2):
-
-```powershell
-python bm25_arama.py "migraine forecasting with wearables"
-```
-
-**7. Embedding aramasını çalıştır** (Adım 3). İlk seferde model indirilir (yaklaşık 90 MB):
-
-```powershell
-python embedding_arama.py "predicting headache attacks with phone data"
-```
-
-**8. Hibrit aramayı çalıştır** (Adım 4):
-
-```powershell
-python hibrit_arama.py "predicting headache attacks with phone data"
-```
-
-**9. RAG ile cevap al** (Adım 5). İlk seferde cevap modeli indirilir (yaklaşık 1 GB):
-
-```powershell
-python rag_cevap.py "Can wearable data predict migraine attacks?"
-```
-
-## Kod ne yapıyor?
-
-1. `data/pdfs` içindeki her PDF'i `pypdf` ile açar.
-2. **Başlık:** önce PDF'in metadata'sındaki "Title" alanına bakar. Orada anlamlı bir başlık yoksa ilk sayfanın ilk uzun satırını alır.
-3. **Özet:** ilk iki sayfanın metninde bir regex (düzenli ifade) ile "Abstract" kelimesini arar. Ondan sonra gelen metni "Keywords" ya da "Introduction" kelimesine kadar alır.
-4. **Temizlik:** satır sonunda bölünmüş kelimeleri birleştirir ("tempera-ture" → "temperature"), fazla boşlukları siler. Bazı dergilerin kenar notlarını ("Received:", "Academic Editor:") özetin içinden çıkarır.
-5. Her makaleyi ekrana yazar ve hepsini `data/makaleler.json` dosyasına kaydeder. Sonraki adımlar (BM25, embedding araması, RAG) bu dosyayı kullanacak.
-
-## Adım 2: BM25 nasıl çalışıyor?
-
-1. **Chunking:** her özet cümlelere bölünür, cümleler en fazla 60 kelimelik parçalarda birleştirilir. Cümleler ortadan bölünmez.
-2. **Tokenization:** metin küçük harfe çevrilir, kelimelere ayrılır, "the", "of" gibi anlamsız kelimeler (stopwords) atılır.
-3. **BM25 puanı:** sorudaki her kelime için bakılır:
-   - kelime parçada kaç kez geçiyor (**TF**, term frequency),
-   - kelime kaç parçada geçiyor, az geçen kelime daha değerli (**IDF**, inverse document frequency),
-   - parça ortalamadan uzunsa puan biraz düşürülür (`b` ayarı).
-4. En yüksek puanlı 3 parça gösterilir.
-
-BM25 kelimeleri birebir eşleştirir. Örneğin "diaries" ile "diary" kelimelerini farklı sayar. Adım 3'teki embedding araması anlam benzerliğine baktığı için bu eksikliği kapatacak. İkisini birleştirmek de hibrit aramadır.
-
-## Adım 3: Embedding araması nasıl çalışıyor?
-
-1. **Embedding:** `all-MiniLM-L6-v2` modeli her metni 384 sayılık bir vektöre çevirir. Anlamca yakın metinlerin vektörleri de birbirine yakın olur.
-2. **Cosine similarity:** soru vektörü ile her parça vektörü arasındaki açıya bakılır. 1'e yakın olması aynı anlam, 0'a yakın olması ilgisiz demektir.
-3. En benzer 3 parça gösterilir.
-
-Bu yöntem kelimeler farklı olsa da anlamı yakalar ("predict" ile "forecast" gibi). Buna karşılık, nadir geçen teknik bir terimi BM25 kadar keskin bulamayabilir. Hibrit arama iki yöntemin güçlü yanlarını birleştirir.
-
-## Adım 4: Hibrit arama (RRF) nasıl çalışıyor?
-
-BM25 puanı (ör. 3.25) ile cosine benzerliği (ör. 0.67) farklı ölçeklerde olduğu için doğrudan toplanamaz. Reciprocal Rank Fusion puanlara değil sıralara bakar:
-
-```
-RRF puanı = 1 / (60 + BM25 sırası) + 1 / (60 + embedding sırası)
-```
-
-İki listede de üst sıralarda olan parça en yüksek puanı alır. BM25'te hiç eşleşmeyen parça yalnızca embedding'den puan alır. `k = 60` değeri RRF'yi öneren çalışmadan (Cormack, Clarke ve Buettcher, 2009) gelir. Çıktıda her parçanın iki yöntemdeki sırası da gösterilir, böylece birleştirmenin etkisi görülebilir.
-
-## Adım 5: RAG nasıl çalışıyor?
-
-RAG (Retrieval-Augmented Generation) üç aşamadan oluşur:
-
-1. **Retrieval:** soruya en uygun 3 parça hibrit aramayla (Adım 4) bulunur.
-2. **Augmentation:** bu parçalar soruyla birlikte bir isteme (prompt) yerleştirilir. Modele "yalnızca bu bağlamı kullan, cevap yoksa bilmiyorum de" denir.
-3. **Generation:** `google/flan-t5-base` modeli cevabı yazar. Cevabın altında kullanılan parçalar kaynak olarak listelenir.
-
-Model bilgisayarda çalışır, API anahtarı ya da ücret gerekmez. Küçük bir model olduğu için cevaplar kısa ve basit olur. Projenin amacı, cevabın makalelerden alınan kaynaklara dayanmasını göstermek.
-
-## Not
-
-Makale PDF'leri telif hakkı taşıyabilir. Public GitHub deposuna PDF'leri değil, yalnızca kodu ve gerekirse başlık ile özet bilgisini koyacağız. Bunu `.gitignore` ile GitHub adımında ayarlayacağız.
+- `pypdf`: PDF'ten metin çıkarma
+- `sentence-transformers`: embedding modeli (`torch` ve `transformers` ile birlikte kurulur)
+- `transformers`: `flan-t5-base` cevap modeli
