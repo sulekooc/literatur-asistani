@@ -2,7 +2,7 @@
 
 **Ders:** Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği
 **Konu:** 4.1 Hibrit Arama ve RAG Entegrasyonu
-**Hazırlayan:** [Ad Soyad], [Öğrenci No]
+**Hazırlayan:** Şule Koç, 2309111138
 
 Bu proje, migren ve dijital sağlık alanındaki bilimsel makaleler üzerinde çalışan bir literatür asistanıdır. Kullanıcı İngilizce bir soru sorar. Sistem önce **hibrit arama** (BM25 + embedding) ile en ilgili makale parçalarını bulur, sonra **RAG** ile bu parçalara dayanan ve kaynak gösteren bir cevap üretir.
 
@@ -20,9 +20,13 @@ Kaynaklar:
 
 ---
 
-## Hızlı başlangıç
+## Kurulum ve Çalıştırma
 
-Gereksinimler: **Python 3.10 veya üstü**, internet bağlantısı (ilk çalıştırmada modeller indirilir) ve yaklaşık **3 GB** boş disk alanı.
+**Gereksinimler:** Python 3.10 veya üzeri, ilk çalıştırma için internet bağlantısı ve yaklaşık 3 GB boş disk alanı.
+
+Proje aşağıdaki adımlarla kurulup çalıştırılabilir.
+
+**1. Deponun klonlanması ve sanal ortamın oluşturulması**
 
 ```bash
 git clone https://github.com/sulekooc/literatur-asistani.git
@@ -30,27 +34,23 @@ cd literatur-asistani
 python -m venv .venv
 ```
 
-Sanal ortamı açın:
+**2. Sanal ortamın etkinleştirilmesi**
 
 ```bash
-# Windows (PowerShell)
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux
-source .venv/bin/activate
+.\.venv\Scripts\Activate.ps1    # Windows (PowerShell)
+source .venv/bin/activate      # macOS / Linux
 ```
 
-PowerShell "running scripts is disabled" hatası verirse önce `Set-ExecutionPolicy -Scope Process Bypass` çalıştırın. Bu ayar yalnızca açık olan pencere için geçerlidir.
-
-Kütüphaneleri kurun ve asistanı çalıştırın:
+**3. Bağımlılıkların kurulması ve asistanın çalıştırılması**
 
 ```bash
 pip install -r requirements.txt
 python rag_cevap.py "Can wearable data predict migraine attacks?"
 ```
 
-İlk çalıştırmada iki model indirilir: `all-MiniLM-L6-v2` (yaklaşık 90 MB) ve `flan-t5-base` (yaklaşık 1 GB). Sonraki çalıştırmalar hızlıdır. API anahtarı ya da ücretli bir hizmet gerekmez, tüm modeller bilgisayarda çalışır.
+İlk çalıştırmada `all-MiniLM-L6-v2` (yaklaşık 90 MB) ve `google/flan-t5-base` (yaklaşık 1 GB) modelleri Hugging Face üzerinden indirilir. Tüm modeller yerel olarak çalışır ve herhangi bir API anahtarı gerektirmez.
 
-> Makale PDF'leri telif hakkı nedeniyle depoda yoktur. PDF'lerden çıkarılan başlık ve özetler `data/makaleler.json` dosyasında bulunduğu için Adım 2–5 doğrudan çalışır. Adım 1'i denemek için kendi PDF'lerinizi `data/pdfs/` klasörüne koyabilirsiniz.
+**Veri hakkında not:** Makale PDF'leri telif hakkı nedeniyle depoya eklenmemiştir. PDF'lerden çıkarılan başlık ve özetler `data/makaleler.json` dosyasında yer aldığından Adım 2–5 doğrudan çalıştırılabilir. Adım 1, `data/pdfs/` klasörüne eklenen PDF dosyalarıyla çalıştırılabilir.
 
 ---
 
